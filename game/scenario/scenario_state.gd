@@ -216,7 +216,7 @@ func _valid_snapshot(data: Dictionary) -> bool:
 		if entry.has("audio_line") or entry.has("audio_quality"):
 			var audio_id: Variant = entry.get("audio_line")
 			var audio_rx: Variant = entry.get("audio_quality")
-			if entry["kind"] != "TRANSMISSION" or int(entry.get("rx_tier", -1)) != 3:
+			if entry["kind"] != "TRANSMISSION" or not _valid_integer(entry.get("rx_tier"), 3, 3):
 				return false
 			if not (audio_id is String) or not String(audio_id).is_valid_identifier() or not String(entry["statement"]).begins_with("[%s] " % audio_id):
 				return false
