@@ -16,6 +16,7 @@ The GitHub main branch contains a Godot 4.7 project with eight authored major ra
 - **Enter**: advance after a consequence; restart from the ending report.
 - **Reference desk**: terminal, staged authentication sheets, verified map, communication log, and chronological reconstruction remain inspectable independently. The wall map is drawn with recorded field positions and distinct unverified operator marks.
 - **RECONSTRUCTION tab**: view received transmissions, the contact brief's last-reported location, the independent field-map position as recorded at that moment, timed station events, and the decisions/consequences that followed. Use the filter above the record; it never labels a caller as true or false.
+- **COMPARE TWO TRANSMISSIONS** (inside RECONSTRUCTION): select two received records by sequence number to compare their original text, carrier, unverified callsign and reception quality. Play archived audio one at a time when the original clip finished at a stable clear reception. Partial, interrupted, skipped and older recordings without metadata remain text-only; the comparison never reveals unheard words or decides caller identity.
 - **FIELD MAP tab**: choose a station and a hypothesis type (suspected position, possible origin, or escape route), write a short note, and add or remove it. Amber hollow marks on the physical map represent these hypotheses; they cannot change an agent's position.
 - **TERMINAL tab**: displays full mission objectives and previous received transmissions. Use the MONITOR PAGE buttons (or Page Up/Page Down while this tab is selected) to scroll the in-room terminal display.
 
@@ -42,7 +43,7 @@ If C07's A-ALT channel was sealed, C08 still takes place on A-PRIMARY. A second 
 - `WorkstationRoom`: procedural office, projected spectrum/terminal/map displays, physical radio knobs, response keys, protected quarantine control, and subtly changing workstation lighting.
 - `PlayerRig` / `OperatorArm`: ray selection, knob dragging, and a simple procedural arm animation. This is a temporary stand-in for the intended Blender rig, not a finished rigged character animation.
 - `RadioStatic`: small precomputed looping noise sample; dynamically quieter as reception improves. It avoids expensive per-frame audio generation and keeps critical radio words intelligible.
-- `RadioVoice`: queued playback of authored offline OGG clips keyed by stable IDs, **never runtime TTS**; text log always remains available. In normal game mode, the opening narration completes before operational choices unlock.
+- `RadioVoice`: queued playback of authored offline OGG clips keyed by stable IDs, **never runtime TTS**; text log always remains available. One upcoming clip is loaded asynchronously, with obsolete results discarded on signal loss. Live receiver quality stays authoritative between clips; eligible archived audio reuses the recorded quality. In normal game mode, the opening narration completes before operational choices unlock.
 - `AudioMixer`: separate Voice, Static and Interface buses; band-limited voice with conservative compression. Static is ducked during transmissions.
 
 ## Current limitations
@@ -53,6 +54,7 @@ Run the headless scenario harness after importing the project:
 
 ```shell
 godot --headless --path . --script res://tests/scenario/run_campaign.gd
+godot --headless --path . --script res://tests/scenario/run_radio_recordings.gd
 ```
 
 ## Local smoke checks
@@ -99,4 +101,4 @@ the quality of the operator's receiver.
 
 For accessibility, enable **FULL VOICE SUBTITLES / ACCESSIBILITY** on the
 reference desk. It reveals the full authored text of received voice lines
-independently of reception quality; the normal mode remains investigative.
+independently of reception quality; the normal mode remains investigative. The comparison window deliberately uses the original received text, not the full-subtitle accessibility copy or later recovery. Replay is limited to complete, clear, stable reception; the game does not store partially received waveforms.
