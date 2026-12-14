@@ -267,7 +267,8 @@ func _emit_message(speaker: String, message: String, line_id: String) -> void:
 	if is_parallel:
 		channel_label = "%.2f MHz / PARALLEL CARRIER" % contact.parallel_frequency
 	run_state.record_evidence("TRANSMISSION", String(contact.id),
-		"[%s] %s" % [line_id, received], channel_label, speaker, claimed_location)
+		"[%s] %s" % [line_id, received], channel_label, speaker, claimed_location,
+		radio.quality if radio != null else 1.0, tier)
 	message_emitted.emit(speaker, received, line_id)
 
 func full_transcript_for(line_id: String) -> String:
@@ -288,7 +289,7 @@ func _on_quality_changed(_value: float) -> void:
 		record["tier"] = tier
 		var line_id := String(record["line_id"])
 		var clearer := radio.render_transcript(String(record["authored"]), line_id)
-			run_state.append_log("[RX RECOVERED / %s] %s" % [line_id, clearer])
+		run_state.append_log("[RX RECOVERED / %s] %s" % [line_id, clearer])
 		run_state.record_evidence("STATION", String(contact.id),
 			"Recovered reception for %s: %s" % [line_id, clearer], String(contact.channel))
 		transcript_refined.emit(String(record["speaker"]), clearer, line_id)
