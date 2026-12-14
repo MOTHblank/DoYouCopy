@@ -35,6 +35,13 @@ var annotation_kind: OptionButton
 var annotation_note: LineEdit
 var annotation_delete_picker: OptionButton
 var timeline_filter: OptionButton
+var compare_button: Button
+var comparison_window: Window
+var comparison_pickers: Array[OptionButton] = []
+var comparison_texts: Array[RichTextLabel] = []
+var comparison_replays: Array[Button] = []
+var comparison_status: Label
+var voice: RadioVoice
 var action_buttons: Dictionary = {}
 var repeat_button: Button
 var auth_button: Button
@@ -53,7 +60,12 @@ var total_contacts: int = 0
 func _ready() -> void:
 	_build_ui()
 
-func bind(director_node: ScenarioDirector, radio_node: RadioConsole, state_node: ScenarioState) -> void:
+func bind(director_node: ScenarioDirector, radio_node: RadioConsole, state_node: ScenarioState, voice_node: RadioVoice = null) -> void:
+	voice = voice_node
+	if voice != null:
+		voice.transmission_recorded.connect(func(_sequence: int, _line_id: String, _quality: float) -> void:
+			_refresh_comparison.call_deferred()
+		)
 	director = director_node
 	radio = radio_node
 	run_state = state_node
@@ -286,6 +298,11 @@ func _build_ui() -> void:
 	timeline_filter.select(0)
 	right.add_child(timeline_filter)
 	timeline_filter.item_selected.connect(func(_index: int) -> void: _update_evidence())
+	compare_button = Button.new()
+	compare_button.text = "COMPARE TWO TRANSMISSIONS"
+	right.add_child(compare_button)
+	compare_button.pressed.connect(_open_comparison)
+	_build_comparison()
 	full_subtitles = CheckBox.new()
 	full_subtitles.text = "FULL VOICE SUBTITLES / ACCESSIBILITY"
 	full_subtitles.tooltip_text = "Show complete authored speech even when reception is weak."
@@ -580,6 +597,119 @@ func _sync_reference_controls() -> void:
 	terminal_controls.visible = tabs.selected == 0 and not complete
 	annotation_controls.visible = tabs.selected == 2 and not complete
 	timeline_filter.visible = tabs.selected == 4
+	compare_button.visible = tabs.selected == 4
+
+func _build_comparison() -> void:
+	comparison_window = Window.new()
+	comparison_window.title = "RECONSTRUCTION / RECEIVED COPIES"
+	comparison_window.size = Vector2i(840, 500)
+	comparison_window.min_size = Vector2i(600, 360)
+	comparison_window.visible = false
+	comparison_window.transient = true
+	comparison_window.exclusive = true
+	add_child(comparison_window)
+	comparison_window.close_requested.connect(_close_comparison)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 16)
+	comparison_window.add_child(margin)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	margin.add_child(outer)
+	_text(outer, "Compare original received copies. Missing speech stays missing; no identity verdict.", 16, "#e7cf9b")
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override("separation", 18)
+	outer.add_child(columns)
+	for index in range(2):
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		columns.add_child(column)
+		_text(column, "RECORD A" if index == 0 else "RECORD B", 16, "#9cc1b4")
+		var picker := OptionButton.new()
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.fit_to_longest_item = false
+		column.add_child(picker)
+		comparison_pickers.append(picker)
+		picker.item_selected.connect(func(_item: int) -> void:
+			if voice != null:
+				voice.stop_archive()
+			comparison_status.text = ""
+			_render_comparison()
+		)
+		var copy := RichTextLabel.new()
+		copy.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		copy.add_theme_font_size_override("normal_font_size", 18)
+		column.add_child(copy)
+		comparison_texts.append(copy)
+		var replay := Button.new()
+		replay.text = "REPLAY RECEIVED AUDIO"
+		replay.tooltip_text = "Available only for a completed, clear, unchanged reception."
+		column.add_child(replay)
+		comparison_replays.append(replay)
+		replay.pressed.connect(_replay_comparison.bind(index))
+	comparison_status = _text(outer, "", 14, "#9cc1b4")
+	var close := Button.new()
+	close.text = "RETURN TO RECONSTRUCTION"
+	outer.add_child(close)
+	close.pressed.connect(_close_comparison)
+
+func _open_comparison() -> void:
+	comparison_status.text = ""
+	comparison_window.popup_centered(Vector2i(840, 500))
+	_refresh_comparison()
+
+func _close_comparison() -> void:
+	if voice != null:
+		voice.stop_archive()
+	comparison_window.hide()
+
+func _refresh_comparison() -> void:
+	if comparison_window == null or not comparison_window.visible or run_state == null:
+		return
+	var records := run_state.transmission_records()
+	for column in range(comparison_pickers.size()):
+		var picker := comparison_pickers[column]
+		var previous := picker.get_selected_id()
+		picker.clear()
+		for record in records:
+			picker.add_item("#%03d / %s / %s" % [int(record["seq"]), str(record["contact"]), str(record["callsign"])], int(record["seq"]))
+		var selected := picker.get_item_index(previous) if previous > 0 else -1
+		if selected < 0 and picker.item_count > 0:
+			selected = maxi(0, picker.item_count - 2 + column)
+			selected = mini(selected, picker.item_count - 1)
+		picker.select(selected)
+	_render_comparison()
+
+func _render_comparison() -> void:
+	for column in range(comparison_pickers.size()):
+		var record := run_state.transmission_record(comparison_pickers[column].get_selected_id())
+		var copy := comparison_texts[column]
+		var replay := comparison_replays[column]
+		replay.disabled = voice == null or not record.has("audio_line")
+		if record.is_empty():
+			copy.text = "No received transmission selected."
+			continue
+		var quality := "UNKNOWN (older log)"
+		if record.has("rx_quality"):
+			quality = "%d%% / COPY TIER %d" % [roundi(float(record["rx_quality"]) * 100.0), int(record["rx_tier"])]
+		var audio := "No complete clear audio captured. Original copy only."
+		if record.has("audio_line"):
+			audio = "Completed audio / %d%% reception." % roundi(float(record["audio_quality"]) * 100.0)
+		copy.text = "#%03d / %s\nCarrier: %s\nClaim: %s [UNVERIFIED]\nOriginal reception: %s\n\n%s\n\n%s" % [
+			int(record["seq"]), str(record["contact"]), str(record["channel"]), str(record["callsign"]),
+			quality, str(record["statement"]), audio
+		]
+
+func _replay_comparison(column: int) -> void:
+	var record := run_state.transmission_record(comparison_pickers[column].get_selected_id())
+	if voice == null or not record.has("audio_line"):
+		return
+	if voice.play_archive(String(record["audio_line"]), float(record["audio_quality"])):
+		comparison_status.text = "Replay requested for #%03d. Live reception takes priority." % int(record["seq"])
+	else:
+		comparison_status.text = "Replay unavailable: live receiver busy or voice asset missing."
 
 func _reconstruction_text() -> String:
 	var lines: Array[String] = [
@@ -628,6 +758,7 @@ func _update_evidence() -> void:
 	if evidence_text == null or run_state == null:
 		return
 	_sync_reference_controls()
+	_refresh_comparison()
 	if tabs.selected == 4:
 		evidence_text.text = _reconstruction_text()
 		return

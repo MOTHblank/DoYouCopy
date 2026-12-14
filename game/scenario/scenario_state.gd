@@ -62,7 +62,8 @@ func shift_seconds() -> float:
 	return elapsed_base_seconds + maxf(0.0, float(Time.get_ticks_msec() - shift_started_ms) / 1000.0)
 
 func record_evidence(kind: String, contact_id: String, message: String,
-		channel: String = "", callsign: String = "", claimed: String = "") -> void:
+		channel: String = "", callsign: String = "", claimed: String = "",
+		rx_quality: float = -1.0, rx_tier: int = -1) -> void:
 	if not EVIDENCE_KINDS.has(kind):
 		return
 	evidence_sequence += 1
@@ -77,8 +78,45 @@ func record_evidence(kind: String, contact_id: String, message: String,
 		"statement": message.substr(0, 2000), "claimed": claimed.substr(0, 240),
 		"verified": independently_recorded
 	})
+	if kind == "TRANSMISSION" and rx_quality >= 0.0 and rx_tier >= 0:
+		evidence_events[-1]["rx_quality"] = clampf(rx_quality, 0.0, 1.0)
+		evidence_events[-1]["rx_tier"] = clampi(rx_tier, 0, 3)
 	if evidence_events.size() > 250:
 		evidence_events.pop_front()
+
+## Compare only the immutable received copies, not authored speech or world truth.
+func transmission_records() -> Array[Dictionary]:
+	var records: Array[Dictionary] = []
+	for event in evidence_events:
+		if String(event["kind"]) != "TRANSMISSION":
+			continue
+		var record: Dictionary = {}
+		for key in ["seq", "time", "contact", "channel", "callsign", "statement",
+				"rx_quality", "rx_tier", "audio_line", "audio_quality"]:
+			if event.has(key):
+				record[key] = event[key]
+		records.append(record)
+	return records
+
+func transmission_record(sequence: int) -> Dictionary:
+	for record in transmission_records():
+		if int(record["seq"]) == sequence:
+			return record
+	return {}
+
+## Only completed, uninterrupted clear playback may be replayed. Never reconstruct
+## an incomplete recording from the original authored audio asset.
+func mark_transmission_audio(sequence: int, line_id: String, quality: float) -> void:
+	if sequence <= 0 or not line_id.is_valid_identifier() or not is_finite(quality) or quality < 0.82 or quality > 1.0:
+		return
+	for event in evidence_events:
+		if int(event["seq"]) != sequence or String(event["kind"]) != "TRANSMISSION":
+			continue
+		if int(event.get("rx_tier", -1)) != 3 or not String(event["statement"]).begins_with("[%s] " % line_id):
+			return
+		event["audio_line"] = line_id
+		event["audio_quality"] = quality
+		return
 
 func add_annotation(station: String, kind: String, note: String, contact_id: String) -> int:
 	var clean_note := note.strip_edges()
@@ -167,6 +205,22 @@ func _valid_snapshot(data: Dictionary) -> bool:
 			return false
 		for key in ["contact", "channel", "callsign", "statement", "claimed", "verified"]:
 			if not (entry.get(key) is String) or String(entry[key]).length() > 2000:
+				return false
+		# Optional observation metadata; legacy saves lack these fields.
+		if entry.has("rx_quality") or entry.has("rx_tier"):
+			var rx: Variant = entry.get("rx_quality")
+			if entry["kind"] != "TRANSMISSION" or not (rx is int or rx is float) or not is_finite(float(rx)) or float(rx) < 0.0 or float(rx) > 1.0:
+				return false
+			if not _valid_integer(entry.get("rx_tier"), 0, 3):
+				return false
+		if entry.has("audio_line") or entry.has("audio_quality"):
+			var audio_id: Variant = entry.get("audio_line")
+			var audio_rx: Variant = entry.get("audio_quality")
+			if entry["kind"] != "TRANSMISSION" or not _valid_integer(entry.get("rx_tier"), 3, 3):
+				return false
+			if not (audio_id is String) or not String(audio_id).is_valid_identifier() or not String(entry["statement"]).begins_with("[%s] " % audio_id):
+				return false
+			if not (audio_rx is int or audio_rx is float) or not is_finite(float(audio_rx)) or float(audio_rx) < 0.82 or float(audio_rx) > 1.0:
 				return false
 		var event_time: Variant = entry.get("time")
 		if not (event_time is int or event_time is float) or not is_finite(float(event_time)) or float(event_time) < 0.0 or float(event_time) > 10000000.0:

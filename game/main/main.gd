@@ -22,7 +22,7 @@ func _ready() -> void:
 	add_child(radio_static)
 	director.setup(run_state, radio)
 	director.opening_audio_gate = true
-	hud.bind(director, radio, run_state)
+	hud.bind(director, radio, run_state, radio_voice)
 	player.station_object_selected.connect(hud.show_station_object)
 	player.station_control_adjusted.connect(hud.adjust_station)
 	hud.action_transmitted.connect(player.animate_station_action)
@@ -46,6 +46,7 @@ func _ready() -> void:
 	radio.signal_lost.connect(radio_voice.stop_all)
 	radio_voice.voice_activity_changed.connect(radio_static.set_voice_active)
 	radio_voice.queue_drained.connect(director.opening_voice_finished)
+	radio_voice.transmission_recorded.connect(run_state.mark_transmission_audio)
 	director.opening_transcript_complete.connect(func() -> void:
 		if not radio_voice.is_busy():
 			director.opening_voice_finished()
@@ -56,7 +57,7 @@ func _ready() -> void:
 	)
 	director.phase_changed.connect(func(_phase: String) -> void: _sync_screens())
 	director.message_emitted.connect(func(_speaker: String, _line: String, id: String) -> void:
-		radio_voice.enqueue(id, radio.quality)
+		radio_voice.enqueue(id, run_state.evidence_sequence)
 		_sync_screens()
 		if id.contains("_AUTH"):
 			station_audio.cue("auth")
